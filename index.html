@@ -10,7 +10,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Einkauf">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1712);--ink:light-dark(#17211b,#e8efe9);--mut:light-dark(#8a948d,#6f7d74);--line:light-dark(#e4e9e5,#223128);--band:light-dark(#14532d,#0a2616);--soft:light-dark(#eff5f0,#15231a);--acc:light-dark(#d8412c,#ff6a52)}
+:root{color-scheme:light dark;--ok:light-dark(#1d7a42,#2f9a5a);--bg:light-dark(#ffffff,#0e1712);--ink:light-dark(#17211b,#e8efe9);--mut:light-dark(#8a948d,#6f7d74);--line:light-dark(#e4e9e5,#223128);--band:light-dark(#14532d,#0a2616);--soft:light-dark(#eff5f0,#15231a);--acc:light-dark(#d8412c,#ff6a52)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.45 Figtree,system-ui,sans-serif;overflow-x:clip}
@@ -40,6 +40,9 @@ form.add button{background:var(--band);color:#fff;border:0;font-size:24px;paddin
 .done .nm{text-decoration:line-through;color:var(--mut);font-weight:400}
 .done .ck{background:var(--mut);border-color:var(--mut)}
 .ex .ck{border-color:var(--acc)}
+.pick:not(.on) .nm{font-weight:400}
+.pick.on .ck{border-color:var(--ok);background:var(--ok) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M5 10.5l3.5 3.5L15 6.5' fill='none' stroke='white' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/20px no-repeat}
+.row.stdtop{justify-content:space-between;flex-wrap:nowrap;margin:4px 0 6px}.stdtop p{margin:0}.stdtop button{flex:none}
 .gone{opacity:.3;transition:opacity .3s}
 h2{font-size:22px;margin:22px 0 4px}
 .sub{font-size:14px;color:var(--mut);margin:0 0 6px}
@@ -95,7 +98,7 @@ details button{margin-top:8px}
   <ul id="shop"></ul>
   <h2 id="h-rest" hidden>Weitere</h2>
   <ul id="rest"></ul>
-  <div class="foot"><button id="b-reset">Standardartikel wieder öffnen</button></div>
+  <div class="foot"><button id="b-reset">Einkauf abschließen</button></div>
  </section>
 
  <section id="v-rezepte" hidden>
@@ -126,7 +129,7 @@ details button{margin-top:8px}
  </section>
 
  <section id="v-standard" hidden>
-  <p class="sub">Reihenfolge wie dein Weg durch den Laden. Am Griff ≡ ziehen.</p>
+  <div class="row stdtop"><p class="sub" id="std-h"></p><button id="b-edit">Bearbeiten</button></div>
   <ul id="std"></ul>
   <form class="add" id="f-std"><input id="i-std" placeholder="Standardartikel, z. B. Milch" autocomplete="off"><button aria-label="Standardartikel hinzufügen">+</button></form>
   <details><summary>Mehrere auf einmal eingeben</summary><textarea id="t-std" placeholder="Ein Artikel je Zeile, in Ladenreihenfolge"></textarea><button id="b-std">Übernehmen</button></details>
@@ -192,6 +195,8 @@ function parse(t){t=t.trim();
  return m?{q:m[1].trim(),n:m[2].trim()}:{q:'',n:t}}
 
 /* ---- Einkaufsliste ---- */
+/* need = Standardartikel wird diesmal gebraucht (im Reiter Standard angetippt) */
+const onList=i=>!i.std||!!i.need;
 function order(){
  const std=items.filter(i=>i.std).sort((a,b)=>(a.pos||0)-(b.pos||0));
  const ex=items.filter(i=>!i.std).sort((a,b)=>(a.ts||0)-(b.ts||0));
@@ -201,17 +206,18 @@ function order(){
    if(n===k||(` ${n} `).includes(` ${k} `)||n.startsWith(k)){if(!best||k.length>norm(best.name).length)best=s}}
   best?(after[best.id]=after[best.id]||[]).push(e):rest.push(e)}
  const out=[];for(const s of std){out.push(s);(after[s.id]||[]).forEach(e=>out.push(e))}
- return{out,rest};
+ // Reihenfolge aus allen Standardartikeln, gezeigt werden nur die benötigten
+ return{out:out.filter(onList),rest};
 }
 function row(i){const ex=!i.std;
  const meta=[i.qty?esc(i.qty):'',ex&&i.src?`<b>${esc(i.src)}</b>`:''].filter(Boolean).join(' · ');
  return `<li class="it${i.done?' done':''}${ex?' ex':''}" data-id="${esc(i.id)}"><span class="ck"></span><span class="nm">${esc(i.name)}</span>${meta?`<span class="mt">${meta}</span>`:''}</li>`}
 function renderShop(){
  const{out,rest}=order();
- $('#shop').innerHTML=out.length||rest.length?out.map(row).join(''):'<li class="empty">Noch leer. Lege unter „Standard“ deine festen Artikel an oder übernimm Zutaten aus einem Rezept.</li>';
+ $('#shop').innerHTML=out.length||rest.length?out.map(row).join(''):'<li class="empty">Noch leer. Tippe unter „Standard“ an, was du brauchst, oder übernimm Zutaten aus einem Rezept.</li>';
  $('#rest').innerHTML=rest.map(row).join('');$('#h-rest').hidden=!rest.length||!out.length;
- const open=items.filter(i=>!i.done).length;$('#cnt').textContent=loaded>=2?open+' offen':'';
- $('#b-reset').hidden=!items.some(i=>i.std&&i.done);
+ const open=items.filter(i=>onList(i)&&!i.done).length;$('#cnt').textContent=loaded>=2?open+' offen':'';
+ $('#b-reset').hidden=!items.some(i=>i.std&&i.need&&i.done);
 }
 function tapShop(e){const li=e.target.closest('.it');if(!li)return;const it=items.find(i=>i.id===li.dataset.id);if(!it)return;
  if(it.std){w(()=>S.upd('items',it.id,{done:!it.done}))}
@@ -222,18 +228,27 @@ function tapShop(e){const li=e.target.closest('.it');if(!li)return;const it=item
 $('#shop').onclick=tapShop;$('#rest').onclick=tapShop;
 $('#f-add').onsubmit=e=>{e.preventDefault();if(!S)return;const v=$('#i-add').value.trim();if(!v)return;const p=parse(v);
  $('#i-add').value='';w(()=>S.set('items',uid(),{name:p.n,qty:p.q,std:false,done:false,src:'',ts:Date.now()}))};
-$('#b-reset').onclick=async()=>{for(const i of items.filter(i=>i.std&&i.done))await w(()=>S.upd('items',i.id,{done:false}))};
+$('#b-reset').onclick=async()=>{const l=items.filter(i=>i.std&&i.need&&i.done).map(i=>i.id);
+ for(const id of l)await w(()=>S.upd('items',id,{need:false,done:false}));
+ toast((l.length===1?'1 abgehakter Artikel':l.length+' abgehakte Artikel')+' von der Liste genommen',async()=>{for(const id of l)await w(()=>S.upd('items',id,{need:true,done:true}))})};
 
 /* ---- Standardartikel ---- */
 const stdList=()=>items.filter(i=>i.std).sort((a,b)=>(a.pos||0)-(b.pos||0));
-function renderStd(){if(dragging)return;const l=stdList();
+let edit=false;
+function renderStd(){if(dragging)return;const l=stdList();const n=l.filter(i=>i.need).length;
+ $('#b-edit').textContent=edit?'Fertig':'Bearbeiten';$('#b-edit').hidden=!l.length&&!edit;
+ $('#std-h').textContent=edit?'Reihenfolge wie dein Weg durch den Laden. Am Griff ≡ ziehen.':l.length?`Antippen, was du brauchst. ${n} auf der Liste.`:'';
+ if(!edit&&l.length){$('#std').innerHTML=l.map(i=>`<li class="it pick${i.need?' on':''}" role="checkbox" aria-checked="${!!i.need}" data-id="${esc(i.id)}"><span class="ck"></span><span class="nm">${esc(i.name)}</span>${i.need&&i.done?'<span class="mt">abgehakt</span>':''}</li>`).join('');return}
  $('#std').innerHTML=l.length?l.map(i=>`<li class="ed" data-id="${esc(i.id)}"><span class="h" aria-label="Ziehen">≡</span><span class="nm">${esc(i.name)}</span><button data-a="up" aria-label="Nach oben">↑</button><button data-a="ren" aria-label="Umbenennen">✎</button><button data-a="del" aria-label="Löschen">×</button></li>`).join(''):'<li class="empty">Noch keine Standardartikel.</li>'}
 async function addStd(names){const l=stdList();let p=l.length?(l[l.length-1].pos||0):0;
  for(const n of names){p+=10;const id=uid();await w(()=>S.set('items',id,{name:n,qty:'',std:true,done:false,pos:p,ts:Date.now()}))}}
 $('#f-std').onsubmit=e=>{e.preventDefault();if(!S)return;const v=$('#i-std').value.trim();if(!v)return;$('#i-std').value='';addStd([v])};
 $('#b-std').onclick=()=>{if(!S)return;const ls=$('#t-std').value.split('\n').map(s=>s.trim()).filter(Boolean);if(!ls.length)return;$('#t-std').value='';addStd(ls);toast(ls.length+' Standardartikel angelegt')};
 async function saveOrder(ids){const l=stdList();for(let k=0;k<ids.length;k++){const it=l.find(i=>i.id===ids[k]);const p=(k+1)*10;if(it&&it.pos!==p)await w(()=>S.upd('items',it.id,{pos:p}))}}
-$('#std').onclick=async e=>{const b=e.target.closest('button');if(!b)return;const id=b.closest('li').dataset.id;const it=items.find(i=>i.id===id);if(!it)return;
+$('#b-edit').onclick=()=>{edit=!edit;renderStd()};
+$('#std').onclick=async e=>{const p=e.target.closest('.pick');
+ if(p){const it=items.find(i=>i.id===p.dataset.id);if(it)w(()=>S.upd('items',it.id,it.need&&!it.done?{need:false}:{need:true,done:false}));return}
+ const b=e.target.closest('button');if(!b)return;const id=b.closest('li').dataset.id;const it=items.find(i=>i.id===id);if(!it)return;
  if(b.dataset.a==='del'){const r=await ask(`„${it.name}“ aus den Standardartikeln löschen?`,[],'Löschen');if(r)w(()=>S.del('items',id))}
  if(b.dataset.a==='ren'){const r=await ask('Umbenennen',[{label:'Name',value:it.name}]);if(r&&r[0])w(()=>S.upd('items',id,{name:r[0]}))}
  if(b.dataset.a==='up'){const ids=stdList().map(i=>i.id);const k=ids.indexOf(id);if(k>0){[ids[k-1],ids[k]]=[ids[k],ids[k-1]];saveOrder(ids)}}
