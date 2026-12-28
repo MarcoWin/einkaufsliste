@@ -54,6 +54,12 @@ h2{font-size:22px;margin:22px 0 4px}
 .drag{box-shadow:0 6px 20px #0003;position:relative;z-index:2;border-radius:8px}
 .rc{display:flex;justify-content:space-between;align-items:center;padding:14px 4px;border-bottom:1px solid var(--line);cursor:pointer}
 .rc span{color:var(--mut);font-size:14px}
+.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.tiles button{display:grid;align-content:center;justify-items:start;text-align:left;min-height:76px;padding:10px 14px;font-size:18px;line-height:1.25}
+.tiles span{color:var(--mut);font-size:14px;font-weight:400}
+@media(min-width:600px){.tiles{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.gsel{display:flex;align-items:center;gap:10px;margin:4px 0 12px;color:var(--mut);font-size:15px}
+select{font:inherit;font-size:16px;min-height:44px;flex:1;max-width:280px;color:var(--ink);background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:0 10px}
 .ing{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
 .ing label{flex:1;display:flex;align-items:center;gap:12px;cursor:pointer;min-height:44px}
 .ing input[type=checkbox]{width:24px;height:24px;flex:none;accent-color:var(--band)}
@@ -93,13 +99,20 @@ details button{margin-top:8px}
  </section>
 
  <section id="v-rezepte" hidden>
-  <div id="r-list">
+  <div id="r-grp">
+   <p class="sub">Gruppe antippen, um ihre Rezepte zu sehen oder ein neues anzulegen.</p>
+   <div class="tiles" id="grps"></div>
+  </div>
+  <div id="r-list" hidden>
+   <button class="back" id="b-grp">‹ Alle Gruppen</button>
+   <h2 id="g-name"></h2>
    <form class="add" id="f-rec"><input id="i-rec" placeholder="Neues Rezept, z. B. Chili con Carne" autocomplete="off"><button aria-label="Rezept anlegen">+</button></form>
    <ul id="recs"></ul>
   </div>
   <div id="r-det" hidden>
-   <button class="back" id="b-back">‹ Alle Rezepte</button>
+   <button class="back" id="b-back">‹ Zurück</button>
    <h2 id="r-name"></h2>
+   <label class="gsel">Gruppe<select id="s-grp"></select></label>
    <div class="row"><button id="b-all">Alle / keine</button><button id="b-ren">Umbenennen</button><button id="b-rdel">Löschen</button></div>
    <ul id="ings"></ul>
    <form class="add" id="f-ing"><input id="i-ing" placeholder="Zutat, z. B. 500 g Hackfleisch" autocomplete="off"><button aria-label="Zutat hinzufügen">+</button></form>
@@ -132,6 +145,10 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const norm=s=>String(s||'').trim().toLowerCase();
+/* Rezeptgruppen: Reihenfolge wie im Handy-Album. Ein Rezept merkt sich den Namen in grp, '' = ohne Gruppe. */
+const GROUPS=['Dessert','Dips','Fitness','Hauptgerichte','Kleingebäck','Kuchen','Nudeln','Reis','Salate','Suppen'];
+const NOGRP='Ohne Gruppe';
+let grp=null; // geöffnete Gruppe, null = Übersicht
 let items=[],recs=[],S=null,cur=null,sel=new Set(),dragging=false,loaded=0;
 
 /* ---- Speicher ---- */
@@ -230,12 +247,20 @@ $('#std').addEventListener('pointerup',endDrag);$('#std').addEventListener('poin
 /* ---- Rezepte ---- */
 function renderRecs(){renderRecs0();view()}
 function renderRecs0(){
- const l=[...recs].sort((a,b)=>String(a.name).localeCompare(String(b.name),'de'));
- $('#recs').innerHTML=l.length?l.map(r=>`<li class="rc" data-id="${esc(r.id)}"><b>${esc(r.name)}</b><span>${(r.ings||[]).length} Zutaten</span></li>`).join(''):'<li class="empty">Noch keine Rezepte.</li>';
+ const gOf=r=>GROUPS.includes(r.grp)?r.grp:'';
+ const inG=g=>recs.filter(r=>gOf(r)===g);
+ const num=n=>n===1?'1 Rezept':n+' Rezepte';
+ $('#grps').innerHTML=[...GROUPS,...(inG('').length?['']:[])].map(g=>`<button data-g="${esc(g)}">${esc(g||NOGRP)}<span>${num(inG(g).length)}</span></button>`).join('');
+ if(grp!==null){
+  const l=inG(grp).sort((a,b)=>String(a.name).localeCompare(String(b.name),'de'));
+  $('#g-name').textContent=grp||NOGRP;
+  $('#recs').innerHTML=l.length?l.map(r=>`<li class="rc" data-id="${esc(r.id)}"><b>${esc(r.name)}</b><span>${(r.ings||[]).length===1?'1 Zutat':(r.ings||[]).length+' Zutaten'}</span></li>`).join(''):'<li class="empty">Noch keine Rezepte in dieser Gruppe.</li>';
+ }
  const r=recs.find(x=>x.id===cur);
  if(cur&&!r){cur=null}
- $('#r-list').hidden=!!cur;$('#r-det').hidden=!cur;
+ $('#r-grp').hidden=!!cur||grp!==null;$('#r-list').hidden=!!cur||grp===null;$('#r-det').hidden=!cur;
  if(!r)return;
+ $('#s-grp').innerHTML=['',...GROUPS].map(g=>`<option value="${esc(g)}"${g===gOf(r)?' selected':''}>${esc(g||NOGRP)}</option>`).join('');
  $('#r-name').textContent=r.name;const ings=r.ings||[];
  for(const k of [...sel])if(k>=ings.length)sel.delete(k);
  $('#ings').innerHTML=ings.length?ings.map((g,k)=>`<li class="ing"><label><input type="checkbox" data-k="${k}"${sel.has(k)?' checked':''}><span class="nm">${esc(g.n)}</span><span class="q">${esc(g.q)}</span></label><button data-a="ed" data-k="${k}" aria-label="Bearbeiten">✎</button><button data-a="del" data-k="${k}" aria-label="Entfernen">×</button></li>`).join(''):'<li class="empty">Noch keine Zutaten.</li>';
@@ -244,9 +269,12 @@ function renderRecs0(){
 const curR=()=>recs.find(x=>x.id===cur);
 const setIngs=ings=>w(()=>S.upd('recipes',cur,{ings}));
 $('#recs').onclick=e=>{const li=e.target.closest('.rc');if(!li)return;cur=li.dataset.id;const r=curR();sel=new Set((r&&r.ings||[]).map((_,k)=>k));renderRecs();scrollTo(0,0)};
+$('#grps').onclick=e=>{const b=e.target.closest('button');if(!b)return;grp=b.dataset.g;renderRecs();scrollTo(0,0)};
+$('#b-grp').onclick=()=>{grp=null;renderRecs()};
+$('#s-grp').onchange=e=>{const g=e.target.value;w(()=>S.upd('recipes',cur,{grp:g}));toast('Gruppe: '+(g||NOGRP))};
 $('#b-back').onclick=()=>{cur=null;renderRecs()};
 $('#f-rec').onsubmit=async e=>{e.preventDefault();if(!S)return;const v=$('#i-rec').value.trim();if(!v)return;$('#i-rec').value='';const id=uid();
- await w(()=>S.set('recipes',id,{name:v,ings:[],ts:Date.now()}));cur=id;sel=new Set();renderRecs();$('#i-ing').focus()};
+ await w(()=>S.set('recipes',id,{name:v,grp:grp||'',ings:[],ts:Date.now()}));cur=id;sel=new Set();renderRecs();$('#i-ing').focus()};
 $('#f-ing').onsubmit=e=>{e.preventDefault();const r=curR();const v=$('#i-ing').value.trim();if(!r||!v)return;$('#i-ing').value='';const ings=[...(r.ings||[]),parse(v)];sel.add(ings.length-1);setIngs(ings)};
 $('#b-ing').onclick=()=>{const r=curR();if(!r)return;const ls=$('#t-ing').value.split('\n').map(s=>s.trim()).filter(Boolean);if(!ls.length)return;$('#t-ing').value='';
  const ings=[...(r.ings||[])];ls.forEach(l=>{ings.push(parse(l));sel.add(ings.length-1)});setIngs(ings)};
@@ -276,7 +304,7 @@ function start(store,why){
  const err=e=>{clearTimeout(timer);$('#note').textContent='Verbindung zum Speicher verloren. Seite neu öffnen.'};
  let gi=false,gr=false;
  S.listen('items',(l,m)=>{items=l;if(!gi&&(!m||!m.fromCache)){gi=true;fin(m)}renderShop();renderStd();view()},err);
- S.listen('recipes',(l,m)=>{recs=l;if(!gr&&(!m||!m.fromCache)){gr=true;fin(m)}renderRecs();view()},err);
+ S.listen('recipes',(l,m)=>{recs=l;if(!gr&&(!m||!m.fromCache)){gr=true;fin(m)}renderShop();renderRecs();view()},err);
 }
 renderAll();
 start(localStore(),'');
