@@ -32,7 +32,7 @@ button{font:inherit;font-weight:600;min-height:44px;min-width:44px;border-radius
 button.pri{background:var(--band);color:#fff;border-color:transparent}
 button.big{width:100%;font-size:18px;min-height:54px}
 form.add button{background:var(--band);color:#fff;border:0;font-size:24px;padding:0 16px}
-.it{display:flex;align-items:center;gap:12px;padding:12px 4px;border-bottom:1px solid var(--line);cursor:pointer;user-select:none;-webkit-tap-highlight-color:transparent}
+.it{display:flex;align-items:center;gap:12px;padding:3px 4px;border-bottom:1px solid var(--line);cursor:pointer;user-select:none;-webkit-tap-highlight-color:transparent}
 .ck{flex:none;width:26px;height:26px;border-radius:50%;border:2px solid var(--mut)}
 .nm{flex:1;font-weight:600}
 .mt{font-size:14px;color:var(--mut);text-align:right}
@@ -40,7 +40,9 @@ form.add button{background:var(--band);color:#fff;border:0;font-size:24px;paddin
 .done .nm{text-decoration:line-through;color:var(--mut);font-weight:400}
 .done .ck{background:var(--mut);border-color:var(--mut)}
 .ex .ck{border-color:var(--acc)}
-.pick{padding-block:3px}
+.qt{flex:none;max-width:42%;border:0;background:none;padding:0 4px;font-size:16px;line-height:1.2;text-align:right;overflow-wrap:anywhere}
+.qt.no{color:var(--mut);opacity:.7}.done .qt{color:var(--mut);font-weight:400}
+.it .nm{overflow-wrap:anywhere}.tx{flex:1}.tx>*{display:block;line-height:1.3}.tx .mt{text-align:left}
 .fx{flex:none;border:0;background:none;padding:0;font-size:22px;line-height:1;color:var(--mut);opacity:.55}
 .fx[aria-pressed=true]{color:#fff;opacity:1;background:var(--ok);width:32px;min-width:32px;min-height:32px;height:32px;margin:6px;border-radius:50%}
 .pick:not(.on) .nm{font-weight:400}
@@ -293,8 +295,12 @@ function dropShop(want,moved){
 /* need = Standardartikel wird diesmal gebraucht (im Reiter Standard angetippt) */
 const onList=i=>!i.std||!!i.need;
 function row(i){const ex=!i.std;
- const meta=[i.qty?esc(i.qty):'',ex&&i.src?`<b>${esc(i.src)}</b>`:''].filter(Boolean).join(' · ');
- return `<li class="it${i.done?' done':''}${ex?' ex':''}" data-id="${esc(i.id)}"><span class="ck"></span><span class="nm">${esc(i.name)}</span>${meta?`<span class="mt">${meta}</span>`:''}</li>`}
+ const meta=ex&&i.src?`<b>${esc(i.src)}</b>`:'';
+ return `<li class="it${i.done?' done':''}${ex?' ex':''}" data-id="${esc(i.id)}"><span class="ck"></span><span class="tx"><span class="nm">${esc(i.name)}</span>${meta?`<span class="mt">${meta}</span>`:''}</span>${qBtn(i)}</li>`}
+/* Menge antippen und ändern. Beim Standardartikel gilt sie in Liste und Standard und bleibt, bei Rezeptzutaten nur für diesen Einkauf. */
+const qBtn=i=>`<button class="qt${i.qty?'':' no'}" data-a="qty" aria-label="Menge ändern: ${esc(i.name)}${i.qty?', '+esc(i.qty):''}">${esc(i.qty||'✎')}</button>`;
+async function editQty(it){const v=await ask('Menge: '+it.name,[{label:'z. B. 2 oder 500 g, leer = keine Menge',value:it.qty}]);
+ if(v&&v[0]!==(it.qty||'')&&items.some(i=>i.id===it.id))w(()=>S.upd('items',it.id,{qty:v[0]}))}
 let sorting=false;
 function renderShop(){if(dragging)return;
  const{seq,rest}=build(baseSeq());const a=shown(seq),b=shown(rest),n=a.length+b.length;if(!n)sorting=false;
@@ -308,6 +314,7 @@ function renderShop(){if(dragging)return;
  $('#b-reset').hidden=!items.some(i=>i.std&&i.need&&i.done);
 }
 function tapShop(e){const li=e.target.closest('.it');if(!li)return;const it=items.find(i=>i.id===li.dataset.id);if(!it)return;
+ if(e.target.closest('.qt')){editQty(it);return}
  if(it.std){w(()=>S.upd('items',it.id,{done:!it.done}))}
  else{li.classList.add('done','gone');const copy={...it};delete copy.id;
   setTimeout(()=>w(()=>S.del('items',it.id)),250);
@@ -329,7 +336,7 @@ let edit=false;
 function renderStd(){if(dragging)return;const l=stdList();const n=l.filter(i=>i.need).length;
  $('#b-edit').textContent=edit?'Fertig':'Bearbeiten';$('#b-edit').hidden=!l.length&&!edit;
  $('#std-h').textContent=edit?'Reihenfolge wie dein Weg durch den Laden. Am Griff ≡ ziehen.':l.length?`Antippen, was du brauchst (${n} auf der Liste). ↻ = jedes Mal wieder.`:'';
- if(!edit&&l.length){$('#std').innerHTML=l.map(i=>`<li class="it pick${i.need?' on':''}" role="checkbox" aria-checked="${!!i.need}" data-id="${esc(i.id)}"><span class="ck"></span><span class="nm">${esc(i.name)}</span>${i.need&&i.done?'<span class="mt">abgehakt</span>':''}<button class="fx" data-a="fix" aria-label="Jedes Mal kaufen" aria-pressed="${!!i.fix}">↻</button></li>`).join('');return}
+ if(!edit&&l.length){$('#std').innerHTML=l.map(i=>`<li class="it pick${i.need?' on':''}" role="checkbox" aria-checked="${!!i.need}" data-id="${esc(i.id)}"><span class="ck"></span><span class="nm">${esc(i.name)}</span>${i.need&&i.done?'<span class="mt">abgehakt</span>':''}${qBtn(i)}<button class="fx" data-a="fix" aria-label="Jedes Mal kaufen" aria-pressed="${!!i.fix}">↻</button></li>`).join('');return}
  $('#std').innerHTML=l.length?l.map(i=>`<li class="ed" data-id="${esc(i.id)}"><span class="h" aria-label="Ziehen">≡</span><span class="nm">${esc(i.name)}</span><button data-a="up" aria-label="Nach oben">↑</button><button data-a="ren" aria-label="Umbenennen">✎</button><button data-a="del" aria-label="Löschen">×</button></li>`).join(''):'<li class="empty">Noch keine Standardartikel.</li>'}
 async function addStd(names){let p=Math.max(0,...baseSeq().map(b=>b.pos||0));
  for(const n of names){p+=10;const id=uid();await w(()=>S.set('items',id,{name:n,qty:'',std:true,done:false,pos:p,ts:Date.now()}))}}
@@ -340,6 +347,7 @@ function saveOrder(ids){const lead=[],by=new Map();let c=null;for(const b of bas
  return saveSeq([...lead,...ids.flatMap(id=>by.get(id)||[])])}
 $('#b-edit').onclick=()=>{edit=!edit;renderStd()};
 $('#std').onclick=async e=>{const p=e.target.closest('.pick');
+ if(p&&e.target.closest('.qt')){const it=items.find(i=>i.id===p.dataset.id);if(it)editQty(it);return}
  if(p&&e.target.closest('.fx')){const it=items.find(i=>i.id===p.dataset.id);if(!it)return;
   w(()=>S.upd('items',it.id,it.fix?{fix:false}:it.need?{fix:true}:{fix:true,need:true,done:false}));
   toast(it.fix?`${it.name}: nicht mehr jedes Mal`:`${it.name}: jedes Mal auf der Liste`);return}
