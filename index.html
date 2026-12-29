@@ -367,7 +367,7 @@ function renderRecs0(){
   $('#recs').innerHTML=l.length?l.map(r=>`<li class="rc" data-id="${esc(r.id)}"><b>${esc(r.name)}</b><span>${(r.ings||[]).length===1?'1 Zutat':(r.ings||[]).length+' Zutaten'}</span></li>`).join(''):'<li class="empty">Noch keine Rezepte in dieser Gruppe.</li>';
  }
  const r=recs.find(x=>x.id===cur);
- if(cur&&!r){cur=null}
+ if(cur&&!r&&loaded>=2){cur=null}
  $('#r-grp').hidden=!!cur||grp!==null;$('#r-list').hidden=!!cur||grp===null;$('#r-det').hidden=!cur;
  if(!r)return;
  $('#s-grp').innerHTML=['',...GROUPS].map(g=>`<option value="${esc(g)}"${g===gOf(r)?' selected':''}>${esc(g||NOGRP)}</option>`).join('');
@@ -378,7 +378,13 @@ function renderRecs0(){
 }
 const curR=()=>recs.find(x=>x.id===cur);
 const setIngs=ings=>w(()=>S.upd('recipes',cur,{ings}));
-$('#recs').onclick=e=>{const li=e.target.closest('.rc');if(!li)return;cur=li.dataset.id;const r=curR();sel=new Set((r&&r.ings||[]).map((_,k)=>k));renderRecs();scrollTo(0,0)};
+/* Zurück-Taste: jede Stufe (Gruppe, Rezept) ist ein eigener Schritt im Verlauf */
+const allSel=()=>new Set(((curR()||{}).ings||[]).map((_,k)=>k));
+function goRec(g,c){grp=g;cur=c;sel=allSel();history.pushState({grp,cur},'','#rezepte');renderRecs();scrollTo(0,0)}
+function readState(){const h=history.state||{},c=h.cur||null;grp=typeof h.grp==='string'?h.grp:null;if(c!==cur){cur=c;sel=allSel()}}
+addEventListener('popstate',()=>{if(!$('#mod').hidden){$('#mod .no').click();history.forward();return}readState();renderRecs()});
+$('nav').onclick=e=>{const a=e.target.closest('a');if(a&&a.dataset.v==='rezepte'&&location.hash==='#rezepte'){e.preventDefault();if(grp!==null)goRec(null,null)}};
+$('#recs').onclick=e=>{const li=e.target.closest('.rc');if(!li)return;goRec(grp,li.dataset.id)};
 /* Rezepte aus Text: '# Name | Gruppe', darunter eine Zutat je Zeile. Gleicher Name = schon vorhanden, wird ausgelassen. */
 function parseRecs(t){const out=[];
  for(let l of t.split('\n')){l=l.trim();if(!l||l.startsWith('```'))continue;
@@ -391,12 +397,12 @@ $('#b-recs').onclick=async()=>{if(!S)return;const l=parseRecs($('#t-recs').value
  for(const r of l){if(have.has(norm(r.name))){alt++;continue}have.add(norm(r.name));neu++;if(!r.grp)ohne++;await w(()=>S.set('recipes',uid(),{...r,ts:Date.now()}))}
  $('#t-recs').value='';if(neu)$('#d-recs').open=false;
  toast(`${neu===1?'1 Rezept':neu+' Rezepte'} hinzugefügt`+(ohne?`, davon ${ohne} ohne Gruppe`:'')+(alt?`, ${alt} schon vorhanden`:''))};
-$('#grps').onclick=e=>{const b=e.target.closest('button');if(!b)return;grp=b.dataset.g;renderRecs();scrollTo(0,0)};
-$('#b-grp').onclick=()=>{grp=null;renderRecs()};
+$('#grps').onclick=e=>{const b=e.target.closest('button');if(!b)return;goRec(b.dataset.g,null)};
+$('#b-grp').onclick=()=>history.back();
 $('#s-grp').onchange=e=>{const g=e.target.value;w(()=>S.upd('recipes',cur,{grp:g}));toast('Gruppe: '+(g||NOGRP))};
-$('#b-back').onclick=()=>{cur=null;renderRecs()};
+$('#b-back').onclick=()=>history.back();
 $('#f-rec').onsubmit=async e=>{e.preventDefault();if(!S)return;const v=$('#i-rec').value.trim();if(!v)return;$('#i-rec').value='';const id=uid();
- await w(()=>S.set('recipes',id,{name:v,grp:grp||'',ings:[],ts:Date.now()}));cur=id;sel=new Set();renderRecs();$('#i-ing').focus()};
+ await w(()=>S.set('recipes',id,{name:v,grp:grp||'',ings:[],ts:Date.now()}));goRec(grp,id);$('#i-ing').focus()};
 $('#f-ing').onsubmit=e=>{e.preventDefault();const r=curR();const v=$('#i-ing').value.trim();if(!r||!v)return;$('#i-ing').value='';const ings=[...(r.ings||[]),parse(v)];sel.add(ings.length-1);setIngs(ings)};
 $('#b-ing').onclick=()=>{const r=curR();if(!r)return;const ls=$('#t-ing').value.split('\n').map(s=>s.trim()).filter(Boolean);if(!ls.length)return;$('#t-ing').value='';
  const ings=[...(r.ings||[])];ls.forEach(l=>{ings.push(parse(l));sel.add(ings.length-1)});setIngs(ings)};
@@ -406,7 +412,7 @@ $('#ings').onclick=async e=>{const b=e.target.closest('button');if(!b)return;con
  if(b.dataset.a==='ed'){const v=await ask('Zutat bearbeiten',[{label:'Menge',value:ings[k].q},{label:'Zutat',value:ings[k].n}]);if(v&&v[1]){ings[k]={q:v[0],n:v[1]};setIngs(ings)}}};
 $('#b-all').onclick=()=>{const r=curR();if(!r)return;const n=(r.ings||[]).length;sel=sel.size===n?new Set():new Set([...Array(n).keys()]);renderRecs()};
 $('#b-ren').onclick=async()=>{const r=curR();if(!r)return;const v=await ask('Rezept umbenennen',[{label:'Name',value:r.name}]);if(v&&v[0])w(()=>S.upd('recipes',cur,{name:v[0]}))};
-$('#b-rdel').onclick=async()=>{const r=curR();if(!r)return;const v=await ask(`Rezept „${r.name}“ löschen?`,[],'Löschen');if(v){const id=cur;cur=null;await w(()=>S.del('recipes',id));renderRecs()}};
+$('#b-rdel').onclick=async()=>{const r=curR();if(!r)return;const v=await ask(`Rezept „${r.name}“ löschen?`,[],'Löschen');if(v){await w(()=>S.del('recipes',r.id));history.back()}};
 $('#b-copy').onclick=async()=>{const r=curR();if(!r||!sel.size)return;const ks=[...sel].sort((a,b)=>a-b);const t=Date.now();
  for(let j=0;j<ks.length;j++){const g=r.ings[ks[j]];if(!g)continue;await w(()=>S.set('items',uid(),{name:g.n,qty:g.q,std:false,done:false,src:r.name,ts:t+j}))}
  toast(`${ks.length} ${ks.length===1?'Zutat':'Zutaten'} aus „${r.name}“ übernommen`)};
@@ -429,8 +435,10 @@ function start(store,why){
  S.listen('items',(l,m)=>{items=l;if(!gi&&(!m||!m.fromCache)){gi=true;fin(m)}renderShop();renderStd();view()},err);
  S.listen('recipes',(l,m)=>{recs=l;if(!gr&&(!m||!m.fromCache)){gr=true;fin(m)}renderShop();renderRecs();view()},err);
 }
+readState();
 renderAll();
 start(localStore(),'');
+sel=allSel();renderRecs();
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 
