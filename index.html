@@ -67,6 +67,11 @@ h2{font-size:22px;margin:22px 0 4px}
 .tiles button{display:grid;align-content:center;justify-items:start;text-align:left;min-height:76px;padding:10px 14px;font-size:18px;line-height:1.25}
 .tiles span{color:var(--mut);font-size:14px;font-weight:400}
 @media(min-width:600px){.tiles{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.hrow{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:12px 0 6px}.hrow h2{margin:0;overflow-wrap:anywhere}.hrow button{flex:none}
+.ico{padding:0;width:44px;display:grid;place-items:center;font-size:20px;flex:none}
+.row.rbtn{flex-wrap:nowrap}.rbtn button{white-space:nowrap}#b-rdel{margin-left:auto}
+button[hidden],form[hidden]{display:none!important}
+.ed .mt{padding-right:8px}
 .gsel{display:flex;align-items:center;gap:10px;margin:4px 0 12px;color:var(--mut);font-size:15px}
 select{font:inherit;font-size:16px;min-height:44px;flex:1;max-width:280px;color:var(--ink);background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:0 10px}
 .ing{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
@@ -119,15 +124,15 @@ details button{margin-top:8px}
   </div>
   <div id="r-list" hidden>
    <button class="back" id="b-grp">‹ Alle Gruppen</button>
-   <h2 id="g-name"></h2>
+   <div class="hrow"><h2 id="g-name"></h2><button id="b-rsort">Sortieren</button></div>
    <form class="add" id="f-rec"><input id="i-rec" placeholder="Neues Rezept, z. B. Chili con Carne" autocomplete="off"><button aria-label="Rezept anlegen">+</button></form>
    <ul id="recs"></ul>
   </div>
   <div id="r-det" hidden>
    <button class="back" id="b-back">‹ Zurück</button>
-   <h2 id="r-name"></h2>
+   <div class="hrow"><h2 id="r-name"></h2><button class="ico" id="b-ren" aria-label="Rezept umbenennen">✎</button></div>
    <label class="gsel">Gruppe<select id="s-grp"></select></label>
-   <div class="row"><button id="b-all">Alle / keine</button><button id="b-ren">Umbenennen</button><button id="b-rdel">Löschen</button></div>
+   <div class="row rbtn"><button id="b-all">Alle / keine</button><button id="b-isort">Sortieren</button><button class="ico" id="b-rdel" aria-label="Rezept löschen"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg></button></div>
    <ul id="ings"></ul>
    <form class="add" id="f-ing"><input id="i-ing" placeholder="Zutat, z. B. 500 g Hackfleisch" autocomplete="off"><button aria-label="Zutat hinzufügen">+</button></form>
    <details><summary>Mehrere Zutaten auf einmal eingeben</summary><textarea id="t-ing" placeholder="Eine Zutat je Zeile&#10;500 g Hackfleisch&#10;1 Dose Tomaten&#10;2 Zwiebeln"></textarea><button id="b-ing">Übernehmen</button></details>
@@ -162,6 +167,7 @@ const norm=s=>String(s||'').trim().toLowerCase();
 /* Rezeptgruppen: Reihenfolge wie im Handy-Album. Ein Rezept merkt sich den Namen in grp, '' = ohne Gruppe. */
 const GROUPS=['Dessert','Dips','Fitness','Hauptgerichte','Kleingebäck','Kuchen','Nudeln','Reis','Salate','Suppen'];
 const NOGRP='Ohne Gruppe';
+let isort=false,rsort=false; // Sortieren: Zutaten im Rezept, Rezepte in der Gruppe
 let grp=null; // geöffnete Gruppe, null = Übersicht
 let items=[],recs=[],places=[],S=null,cur=null,sel=new Set(),dragging=false,loaded=0;
 
@@ -258,6 +264,8 @@ function build(base){
   base.forEach((b,i)=>{const k=plain(b.name),bc=cats[i];if(k.length>len&&same(n,k)&&(n===k&&!(c==='konserven'&&bc==='obst')||!c||!bc||c===bc)){at=i;len=k.length}});
   if(at<0&&c){r=1;for(const x of[c,...NEAR[c]]){at=lastOf(x);if(at>=0)break}}
   if(at<0){e.at='rest';rest.push(e)}else{e.at=base[at].k;hang[at][r].push(e)}}
+ // gleicher Platz: nach Alphabet, damit die Reihenfolge im Rezept keine Rolle spielt
+ const abc=(a,b)=>plain(a.name).localeCompare(plain(b.name),'de');hang.forEach(h=>h.forEach(x=>x.sort(abc)));rest.sort(abc);
  return{seq:seq.flatMap((b,i)=>[b,...hang[i][0],...hang[i][1]]),rest};
 }
 const shown=l=>l.filter(e=>e.list.length);
@@ -345,10 +353,10 @@ function dragList(ul,done){
     if(n){const r=n.getBoundingClientRect();if(y>r.top+r.height/2){li.before(n);continue}}
     break}};
   const top=()=>$('header').getBoundingClientRect().bottom+30;
-  const tick=()=>{if(!run)return;const v=y<top()?-9:y>innerHeight-60?9:0;if(v){scrollBy(0,v);place()}requestAnimationFrame(tick)};
+  const tick=()=>{if(!run)return;const v=y<top()?-9:y>innerHeight-$('.sticky').offsetHeight-50?9:0;if(v){scrollBy(0,v);place()}requestAnimationFrame(tick)};
   const move=x=>{if(x.pointerId!==e.pointerId)return;y=x.clientY;place()};
   const end=async x=>{if(x.pointerId!==e.pointerId||!run)return;run=false;for(const[t,f]of ev)document.removeEventListener(t,f);
-   li.classList.remove('drag');dragging=false;await done(li);renderShop();renderStd()};
+   li.classList.remove('drag');dragging=false;await done(li);renderShop();renderStd();renderRecs()};
   const ev=[['pointermove',move],['pointerup',end],['pointercancel',end]];for(const[t,f]of ev)document.addEventListener(t,f);
   requestAnimationFrame(tick)})}
 dragList($('#std'),()=>saveOrder([...$('#std').children].map(li=>li.dataset.id)));
@@ -356,15 +364,17 @@ dragList($('#shop'),li=>dropShop([...$('#shop').children].map(x=>x.dataset.k),li
 
 /* ---- Rezepte ---- */
 function renderRecs(){renderRecs0();view()}
-function renderRecs0(){
+function renderRecs0(){if(dragging)return;
  const gOf=r=>GROUPS.includes(r.grp)?r.grp:'';
  const inG=g=>recs.filter(r=>gOf(r)===g);
  const num=n=>n===1?'1 Rezept':n+' Rezepte';
  $('#grps').innerHTML=[...GROUPS,...(inG('').length?['']:[])].map(g=>`<button data-g="${esc(g)}">${esc(g||NOGRP)}<span>${num(inG(g).length)}</span></button>`).join('');
  if(grp!==null){
-  const l=inG(grp).sort((a,b)=>String(a.name).localeCompare(String(b.name),'de'));
+  // von Hand sortiert (pos), sonst nach Alphabet; neue Rezepte ohne pos am Ende
+  const l=inG(grp).sort((a,b)=>(a.pos??1e9)-(b.pos??1e9)||String(a.name).localeCompare(String(b.name),'de'));
+  if(l.length<2)rsort=false;$('#b-rsort').hidden=l.length<2;$('#b-rsort').textContent=rsort?'Fertig':'Sortieren';$('#f-rec').hidden=rsort;
   $('#g-name').textContent=grp||NOGRP;
-  $('#recs').innerHTML=l.length?l.map(r=>`<li class="rc" data-id="${esc(r.id)}"><b>${esc(r.name)}</b><span>${(r.ings||[]).length===1?'1 Zutat':(r.ings||[]).length+' Zutaten'}</span></li>`).join(''):'<li class="empty">Noch keine Rezepte in dieser Gruppe.</li>';
+  $('#recs').innerHTML=rsort?l.map(r=>`<li class="ed" data-id="${esc(r.id)}"><span class="h" aria-label="Ziehen">≡</span><span class="nm">${esc(r.name)}</span></li>`).join(''):l.length?l.map(r=>`<li class="rc" data-id="${esc(r.id)}"><b>${esc(r.name)}</b><span>${(r.ings||[]).length===1?'1 Zutat':(r.ings||[]).length+' Zutaten'}</span></li>`).join(''):'<li class="empty">Noch keine Rezepte in dieser Gruppe.</li>';
  }
  const r=recs.find(x=>x.id===cur);
  if(cur&&!r&&loaded>=2){cur=null}
@@ -373,15 +383,16 @@ function renderRecs0(){
  $('#s-grp').innerHTML=['',...GROUPS].map(g=>`<option value="${esc(g)}"${g===gOf(r)?' selected':''}>${esc(g||NOGRP)}</option>`).join('');
  $('#r-name').textContent=r.name;const ings=r.ings||[];
  for(const k of [...sel])if(k>=ings.length)sel.delete(k);
- $('#ings').innerHTML=ings.length?ings.map((g,k)=>`<li class="ing"><label><input type="checkbox" data-k="${k}"${sel.has(k)?' checked':''}><span class="nm">${esc(g.n)}</span><span class="q">${esc(g.q)}</span></label><button data-a="ed" data-k="${k}" aria-label="Bearbeiten">✎</button><button data-a="del" data-k="${k}" aria-label="Entfernen">×</button></li>`).join(''):'<li class="empty">Noch keine Zutaten.</li>';
+ if(ings.length<2)isort=false;$('#b-isort').hidden=ings.length<2;$('#b-isort').textContent=isort?'Fertig':'Sortieren';$('#b-all').disabled=isort;$('#f-ing').hidden=isort;
+ $('#ings').innerHTML=isort?ings.map((g,k)=>`<li class="ed" data-k="${k}"><span class="h" aria-label="Ziehen">≡</span><span class="nm">${esc(g.n)}</span><span class="mt">${esc(g.q)}</span></li>`).join(''):ings.length?ings.map((g,k)=>`<li class="ing"><label><input type="checkbox" data-k="${k}"${sel.has(k)?' checked':''}><span class="nm">${esc(g.n)}</span><span class="q">${esc(g.q)}</span></label><button data-a="ed" data-k="${k}" aria-label="Bearbeiten">✎</button><button data-a="del" data-k="${k}" aria-label="Entfernen">×</button></li>`).join(''):'<li class="empty">Noch keine Zutaten.</li>';
  $('#b-copy').textContent=sel.size?`${sel.size} ${sel.size===1?'Zutat':'Zutaten'} in die Einkaufsliste`:'Zutaten auswählen';$('#b-copy').disabled=!sel.size;
 }
 const curR=()=>recs.find(x=>x.id===cur);
 const setIngs=ings=>w(()=>S.upd('recipes',cur,{ings}));
 /* Zurück-Taste: jede Stufe (Gruppe, Rezept) ist ein eigener Schritt im Verlauf */
 const allSel=()=>new Set(((curR()||{}).ings||[]).map((_,k)=>k));
-function goRec(g,c){grp=g;cur=c;sel=allSel();history.pushState({grp,cur},'','#rezepte');renderRecs();scrollTo(0,0)}
-function readState(){const h=history.state||{},c=h.cur||null;grp=typeof h.grp==='string'?h.grp:null;if(c!==cur){cur=c;sel=allSel()}}
+function goRec(g,c){isort=rsort=false;grp=g;cur=c;sel=allSel();history.pushState({grp,cur},'','#rezepte');renderRecs();scrollTo(0,0)}
+function readState(){isort=rsort=false;const h=history.state||{},c=h.cur||null;grp=typeof h.grp==='string'?h.grp:null;if(c!==cur){cur=c;sel=allSel()}}
 addEventListener('popstate',()=>{if(!$('#mod').hidden){$('#mod .no').click();history.forward();return}readState();renderRecs()});
 $('nav').onclick=e=>{const a=e.target.closest('a');if(a&&a.dataset.v==='rezepte'&&location.hash==='#rezepte'){e.preventDefault();if(grp!==null)goRec(null,null)}};
 $('#recs').onclick=e=>{const li=e.target.closest('.rc');if(!li)return;goRec(grp,li.dataset.id)};
@@ -410,6 +421,11 @@ $('#ings').onchange=e=>{const k=+e.target.dataset.k;e.target.checked?sel.add(k):
 $('#ings').onclick=async e=>{const b=e.target.closest('button');if(!b)return;const r=curR();const k=+b.dataset.k;const ings=[...(r.ings||[])];
  if(b.dataset.a==='del'){ings.splice(k,1);sel=new Set([...sel].filter(x=>x!==k).map(x=>x>k?x-1:x));setIngs(ings)}
  if(b.dataset.a==='ed'){const v=await ask('Zutat bearbeiten',[{label:'Menge',value:ings[k].q},{label:'Zutat',value:ings[k].n}]);if(v&&v[1]){ings[k]={q:v[0],n:v[1]};setIngs(ings)}}};
+$('#b-isort').onclick=()=>{isort=!isort;renderRecs()};
+$('#b-rsort').onclick=()=>{rsort=!rsort;renderRecs()};
+dragList($('#ings'),()=>{const r=curR(),o=[...$('#ings').children].map(li=>+li.dataset.k);if(!r)return;
+ sel=new Set(o.flatMap((k,i)=>sel.has(k)?[i]:[]));return setIngs(o.map(k=>r.ings[k]))});
+dragList($('#recs'),()=>w(()=>S.many([...$('#recs').children].map((li,i)=>['recipes',li.dataset.id,{pos:(i+1)*10}]))));
 $('#b-all').onclick=()=>{const r=curR();if(!r)return;const n=(r.ings||[]).length;sel=sel.size===n?new Set():new Set([...Array(n).keys()]);renderRecs()};
 $('#b-ren').onclick=async()=>{const r=curR();if(!r)return;const v=await ask('Rezept umbenennen',[{label:'Name',value:r.name}]);if(v&&v[0])w(()=>S.upd('recipes',cur,{name:v[0]}))};
 $('#b-rdel').onclick=async()=>{const r=curR();if(!r)return;const v=await ask(`Rezept „${r.name}“ löschen?`,[],'Löschen');if(v){await w(()=>S.del('recipes',r.id));history.back()}};
