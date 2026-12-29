@@ -45,6 +45,9 @@ form.add button{background:var(--band);color:#fff;border:0;font-size:24px;paddin
 .fx[aria-pressed=true]{color:#fff;opacity:1;background:var(--ok);width:32px;min-width:32px;min-height:32px;height:32px;margin:6px;border-radius:50%}
 .pick:not(.on) .nm{font-weight:400}
 .pick.on .ck{border-color:var(--ok);background:var(--ok) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M5 10.5l3.5 3.5L15 6.5' fill='none' stroke='white' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/20px no-repeat}
+.stdtop p{flex:1}
+.row.stdtop[hidden]{display:none}
+#shop .ed .mt{padding-right:8px}
 .row.stdtop{justify-content:space-between;flex-wrap:nowrap;margin:4px 0 6px}.stdtop p{margin:0}.stdtop button{flex:none}
 .gone{opacity:.3;transition:opacity .3s}
 h2{font-size:22px;margin:22px 0 4px}
@@ -98,8 +101,9 @@ details button{margin-top:8px}
 
  <section id="v-liste">
   <form class="add" id="f-add"><input id="i-add" placeholder="Einmalig dazu, z. B. 2 Hackfleisch" autocomplete="off"><button aria-label="Hinzufügen">+</button></form>
+  <div class="row stdtop"><p class="sub" id="sort-h"></p><button id="b-sort">Sortieren</button></div>
   <ul id="shop"></ul>
-  <h2 id="h-rest" hidden>Weitere</h2>
+  <h2 id="h-rest" hidden>Noch ohne Platz</h2>
   <ul id="rest"></ul>
   <div class="foot"><button id="b-reset">Einkauf abschließen</button></div>
  </section>
@@ -159,16 +163,17 @@ const norm=s=>String(s||'').trim().toLowerCase();
 const GROUPS=['Dessert','Dips','Fitness','Hauptgerichte','Kleingebäck','Kuchen','Nudeln','Reis','Salate','Suppen'];
 const NOGRP='Ohne Gruppe';
 let grp=null; // geöffnete Gruppe, null = Übersicht
-let items=[],recs=[],S=null,cur=null,sel=new Set(),dragging=false,loaded=0;
+let items=[],recs=[],places=[],S=null,cur=null,sel=new Set(),dragging=false,loaded=0;
 
 /* ---- Speicher ---- */
 function localStore(){
  const K='einkauf-v1';let d;try{d=JSON.parse(localStorage.getItem(K))||{}}catch(e){d={}}
- d.items=d.items||{};d.recipes=d.recipes||{};const ls={};
+ d.items=d.items||{};d.recipes=d.recipes||{};d.places=d.places||{};const ls={};
  const save=()=>{try{localStorage.setItem(K,JSON.stringify(d))}catch(e){}};
  const emit=c=>ls[c]&&ls[c](Object.entries(d[c]).map(([id,v])=>({...v,id})));
  return{local:true,listen(c,cb){ls[c]=cb;emit(c)},
-  replace(n){d=n;save();emit('items');emit('recipes')},
+  replace(n){d={places:{},...n};save();emit('places');emit('items');emit('recipes')},
+  async many(l){for(const[c,id,v]of l)d[c][id]={...d[c][id],...v};save();new Set(l.map(x=>x[0])).forEach(emit)},
   async set(c,id,v){d[c][id]=v;save();emit(c)},
   async upd(c,id,v){d[c][id]={...d[c][id],...v};save();emit(c)},
   async del(c,id){delete d[c][id];save();emit(c)}};
@@ -197,28 +202,95 @@ function parse(t){t=t.trim();
  const m=t.match(/^((?:ca\.?\s*)?[\d.,/½¼¾⅓-]+\s*(?:kg|g|mg|ml|l|cl|dl|el|tl|stk\.?|stück|pck\.?|päckchen|packung|prisen?|dosen?|bund|becher|gläser|glas|zehen?|scheiben?|tassen?|msp\.?)?\.?)\s+(.+)$/i);
  return m?{q:m[1].trim(),n:m[2].trim()}:{q:'',n:t}}
 
+/* ---- Ladenreihenfolge ---- */
+/* Eine gemeinsame Folge aus Standardartikeln (items.pos) und gemerkten Plätzen (places: id = Name klein, {name,pos}).
+   Eine Zutat bekommt ihren Platz so: 1. gemerkter Platz, 2. Standardartikel mit gleichem Namen,
+   3. gleiche Abteilung wie vorhandene Artikel, sonst „Noch ohne Platz“. */
+const CATS={
+ obst:'obst|gemüse|apfel|äpfel|birne|banane|orange|mandarine|clementine|zitrone|limette|traube|beere|erdbeere|himbeere|heidelbeere|kirsche|pfirsich|nektarine|pflaume|zwetschge|melone|ananas|mango|kiwi|avocado|avocados|granatapfel|tomate|gurke|paprika|zucchini|aubergine|kartoffel|süßkartoffel|möhre|karotte|zwiebel|schalotte|knoblauch|knoblauchzehe|lauch|porree|sellerie|staudensellerie|salat|rucola|spinat|mangold|kohl|blumenkohl|rosenkohl|kohlrabi|rotkohl|weißkohl|wirsing|grünkohl|brokkoli|broccoli|spargel|champignon|pilz|pfifferling|kürbis|hokkaido|radieschen|rettich|rote bete|fenchel|ingwer|peperoni|chilischote|jalapeno|jalapenos|zuckerschote|frische bohne|grüne bohne|maiskolben|petersilie|schnittlauch|koriander|dill|minze|kräuter frisch|suppengrün|suppengemüse|sprosse',
+ brot:'brot|brötchen|baguette|toast|toastbrot|croissant|brezel|laugenstange|semmel|ciabatta|fladenbrot|wrap|tortilla|tortillas|pita|burger bun|buns|knäckebrot|zwieback',
+ fleisch:'fleisch|hack|gehacktes|hähnchen|hähnchenbrust|hähnchenbrustfilet|hühnerbrust|huhn|hühnchen|pute|putenbrust|putenschnitzel|truthahn|schnitzel|steak|filet|rind|schwein|lende|gulasch|roulade|kotelett|braten|bratwurst|geschnetzeltes|ente|lamm|spareribs|bacon|speck|bauchspeck|guanciale|pancetta|schinkenwürfel|speckwürfel|leberkäse|leberkäs|maultasche|cevapcici|frikadelle',
+ wurst:'wurst|würstchen|wiener|salami|schinken|aufschnitt|mortadella|lyoner|leberwurst|chorizo|cabanossi|landjäger',
+ fisch:'fisch|lachs|räucherlachs|forelle|garnele|garnelen|shrimps|krabbe|kabeljau|seelachs|hering|matjes|makrele|meeresfrüchte',
+ kuehl:'milch|buttermilch|hafermilch|mandelmilch|sojamilch|butter|margarine|joghurt|jogurt|skyr|quark|sahne|schlagsahne|schmand|creme fraiche|creme legere|frischkäse|käse|gouda|emmentaler|edamer|cheddar|mozzarella|parmesan|pecorino|grana padano|feta|hirtenkäse|schafskäse|halloumi|camembert|brie|gorgonzola|ricotta|mascarpone|raclette|kefir|ayran|pudding|eier|=ei|eigelb|eiweiß|tofu|hefe frisch|frische hefe|blätterteig|pizzateig|mürbeteig|quicheteig|flammkuchenteig|gnocchi|tortellini|ravioli|schupfnudel|spätzle',
+ tk:'tiefkühlkost|tk-gemüse|pizza|pommes|fischstäbchen|eis|speiseeis|eiswürfel|kroketten|rahmspinat',
+ nudeln:'nudel|pasta|spaghetti|spagetti|penne|fusilli|rigatoni|tagliatelle|linguine|farfalle|makkaroni|lasagneplatte|lasagneblätter|lasagne|reis|basmati|risotto|couscous|bulgur|quinoa|linse|polenta|kartoffelpüree|knödel',
+ konserven:'passierte tomate|passata|stückige tomate|gehackte tomate|geschälte tomate|dosentomate|tomatenmark|kichererbse|kidneybohne|bohne|weiße bohne|erbse|mais|thunfisch|kokosmilch|olive|kaper|gewürzgurke|essiggurke|cornichon|sauerkraut|getrocknete tomate|apfelmus|ketchup|mayonnaise|mayo|remoulade|senf|soße|sosse|sauce|sojasoße|sojasauce|pesto|ajvar|salsa|sambal oelek|sriracha|brühe|gemüsebrühe|rinderbrühe|hühnerbrühe|fleischbrühe|fond|bouillon|suppe|tomatensoße|tahini|currypaste',
+ gewuerz:'gewürz|salz|pfeffer|cayennepfeffer|paprikapulver|chilipulver|chiliflocke|chili|oregano|basilikum|thymian|rosmarin|majoran|kräuter|italienische kräuter|kräuter der provence|curry|currypulver|kurkuma|kreuzkümmel|kümmel|cumin|zimt|muskat|muskatnuss|muskatnuß|lorbeerblatt|lorbeerblätter|nelke|knoblauchpulver|zwiebelpulver|tacogewürz|öl|olivenöl|essig|balsamico|limettensaft|zitronensaft|gemüsebrühe gekörnt',
+ backen:'mehl|zucker|puderzucker|vanillezucker|vanillinzucker|backpulver|natron|hefe|trockenhefe|speisestärke|stärke|paniermehl|semmelbrösel|kuvertüre|backkakao|mandel|gemahlene mandel|gehackte mandel|walnuss|walnüsse|haselnuss|haselnüsse|pinienkern|sesam|kokosraspel|gelatine|vanille|vanilleschote|marzipan|streusel|rosine|sirup|ahornsirup|tortenguss|backpapier|puddingpulver',
+ frueh:'kaffee|kaffeebohne|kaffeepad|kaffeekapsel|espresso|tee|kakao|müsli|cornflakes|haferflocke|haferflocken|marmelade|konfitüre|honig|nutella|nussnougatcreme|erdnussbutter|erdnussmus',
+ suess:'schokolade|keks|kuchen|gummibär|gummibärchen|bonbon|süßigkeiten|chips|kartoffelchips|salzstange|erdnuss|erdnüsse|nüsse|studentenfutter|riegel|müsliriegel|proteinriegel|cracker|popcorn|kaugummi|praline',
+ getraenk:'wasser|mineralwasser|sprudel|saft|apfelsaft|orangensaft|schorle|cola|fanta|sprite|limo|limonade|eistee|energy|red bull|getränk',
+ alkohol:'bier|wein|rotwein|weißwein|sekt|prosecco|aperol|gin|rum|wodka|whisky|likör|radler',
+ drogerie:'shampoo|duschgel|seife|zahnpasta|zahnbürste|deo|creme|sonnencreme|rasierer|rasierklinge|rasierschaum|toilettenpapier|klopapier|taschentuch|taschentücher|tempo|windel|feuchttuch|feuchttücher|wattepad|wattestäbchen|tampon|binde|pflaster|mundspülung|haargel',
+ haushalt:'waschmittel|weichspüler|spülmittel|spülmaschinentabs|spültabs|tabs|klarspüler|reiniger|küchenrolle|küchentuch|küchentücher|müllbeutel|müllsack|müllsäcke|alufolie|frischhaltefolie|gefrierbeutel|schwamm|schwämme|spülschwamm|batterie|kerze|serviette|putzlappen|glühbirne',
+ tier:'katzenfutter|hundefutter|tierfutter|katzenstreu|leckerli|leckerlis'};
+/* Fehlt eine Abteilung in der Standardliste, zählt die übliche Nachbarabteilung */
+const NEAR={obst:[],brot:[],fleisch:['wurst'],wurst:['fleisch','kuehl'],fisch:['fleisch','tk'],kuehl:['wurst'],tk:['fisch'],nudeln:['konserven','gewuerz'],konserven:['nudeln','gewuerz'],gewuerz:['konserven','backen','nudeln'],backen:['gewuerz','frueh'],frueh:['backen','suess'],suess:['frueh'],getraenk:['alkohol'],alkohol:['getraenk'],drogerie:['haushalt'],haushalt:['drogerie'],tier:['haushalt']};
+const plain=s=>norm(s).replace(/[éèê]/g,'e').replace(/[îï]/g,'i').replace(/[âà]/g,'a').replace(/ç/g,'c').replace(/ñ/g,'n').replace(/\s+/g,' ');
+const L='[a-zäöüß]';
+const CRX=Object.entries(CATS).flatMap(([c,s])=>s.split('|').map(x=>{const ganz=x[0]==='=';const t=ganz?x.slice(1):x;
+ return{c,n:t.length,rx:new RegExp((ganz?`(?:^|[^a-zäöüß])`:'')+t+`(?:e|n|en|s|er|es)?(?!${L})`)}}));
+const catMemo=new Map();
+/* Der längste passende Begriff am Wortende gewinnt: Paprikapulver ist Gewürz, nicht Gemüse */
+function catOf(name,qty){const n=plain(name),k=n+'|'+(/dose|glas|gläser/i.test(qty||'')?'d':'');if(catMemo.has(k))return catMemo.get(k);
+ let best=null;for(const x of CRX)if((!best||x.n>best.n)&&x.rx.test(n))best=x;
+ let c=best?best.c:null;if(/(^|\s)(tk|tiefkühl|tiefgekühlt|gefroren)/.test(n))c='tk';else if(k.endsWith('|d')&&(c==='obst'||c==='fisch'))c='konserven';
+ catMemo.set(k,c);return c}
+const stem=w=>w.replace(/(en|n|e|s)$/,'');
+/* gleicher Artikel: Name gleich, als Wort enthalten oder am Wortende (Rinderhackfleisch → Hackfleisch) */
+function same(n,k){if(!k)return false;if(n===k)return true;const a=stem(k);if(a.length<3)return false;
+ if(k.includes(' '))return(` ${n} `).includes(` ${k} `);
+ return n.split(/[^a-zäöüß]+/).some(x=>{const b=stem(x);return b===a||(a.length>=5&&b.endsWith(a))})}
+
+const byPos=(a,b)=>(a.pos||0)-(b.pos||0)||(a.t==='s'?0:1)-(b.t==='s'?0:1);
+const baseSeq=()=>[...items.filter(i=>i.std).map(i=>({t:'s',k:'s:'+i.id,name:i.name,pos:i.pos,it:i})),...places.map(p=>({t:'p',k:'n:'+p.id,name:p.name,pos:p.pos}))].sort(byPos);
+/* Fügt die Zutaten in die Folge ein. Ergebnis: Einträge {t:'s'|'p'|'a', k, name, list, at}, at = woran die Zutat hängt */
+function build(base){
+ const g=new Map();
+ for(const e of items.filter(i=>!i.std).sort((a,b)=>(a.ts||0)-(b.ts||0))){const k='n:'+norm(e.name);if(!g.has(k))g.set(k,{t:'a',k,name:e.name,list:[]});g.get(k).list.push(e)}
+ const seq=base.map(b=>b.t==='p'&&g.has(b.k)?{...b,name:g.get(b.k).name,list:g.get(b.k).list}:{...b,list:b.t==='s'&&b.it.need?[b.it]:[]});
+ for(const b of base)if(b.t==='p')g.delete(b.k);
+ const cats=base.map(b=>catOf(b.name));
+ const lastOf=c=>{let run=0,from=-9,best=0,at=-1;cats.forEach((x,i)=>{if(x!==c)return;run=i-from<=3?run+1:1;from=i;if(run>=best){best=run;at=i}});return at};
+ const hang=base.map(()=>[[],[]]),rest=[];
+ for(const e of g.values()){const n=plain(e.name),c=catOf(e.name,e.list[0].qty);let at=-1,len=0,r=0;
+  base.forEach((b,i)=>{const k=plain(b.name),bc=cats[i];if(k.length>len&&same(n,k)&&(n===k&&!(c==='konserven'&&bc==='obst')||!c||!bc||c===bc)){at=i;len=k.length}});
+  if(at<0&&c){r=1;for(const x of[c,...NEAR[c]]){at=lastOf(x);if(at>=0)break}}
+  if(at<0){e.at='rest';rest.push(e)}else{e.at=base[at].k;hang[at][r].push(e)}}
+ return{seq:seq.flatMap((b,i)=>[b,...hang[i][0],...hang[i][1]]),rest};
+}
+const shown=l=>l.filter(e=>e.list.length);
+/* Neue Folge speichern. Neu gemerkt wird nur, was nötig ist, damit genau die gezeigte Reihenfolge wieder entsteht. */
+function saveSeq(seq){const up=[];seq.forEach((e,i)=>{const pos=(i+1)*10;
+  if(e.t==='s'){if(e.it.pos!==pos)up.push(['items',e.it.id,{pos}])}
+  else{const id=e.k.slice(2),o=places.find(p=>p.id===id);if(!o||o.pos!==pos)up.push(['places',id,{name:e.name,pos}])}});
+ return w(()=>S.many(up))}
+function dropShop(want,moved){
+ const{seq,rest}=build(baseSeq());const all=[...seq,...rest];const m=all.find(e=>e.k===moved);if(!m)return;
+ const i=want.indexOf(moved),pre=want[i-1],suc=want[i+1];const o=all.filter(e=>e!==m);
+ o.splice(pre?o.findIndex(e=>e.k===pre)+1:suc?o.findIndex(e=>e.k===suc):0,0,m);
+ const near=new Set([moved,pre,suc,...[pre,suc,moved].map(k=>(all.find(e=>e.k===k)||{}).at)]);
+ let res;for(const ok of[e=>e===m,e=>e===m||near.has(e.at),()=>true]){
+  res=o.filter(e=>e.t!=='a'||e.list.length&&ok(e)).map((e,j)=>({...e,t:e.t==='s'?'s':'p',pos:j}));
+  const b=build(res);if(shown([...b.seq,...b.rest]).map(e=>e.k).join('\n')===want.join('\n'))break}
+ return saveSeq(res)}
+
 /* ---- Einkaufsliste ---- */
 /* need = Standardartikel wird diesmal gebraucht (im Reiter Standard angetippt) */
 const onList=i=>!i.std||!!i.need;
-function order(){
- const std=items.filter(i=>i.std).sort((a,b)=>(a.pos||0)-(b.pos||0));
- const ex=items.filter(i=>!i.std).sort((a,b)=>(a.ts||0)-(b.ts||0));
- const after={},rest=[];
- for(const e of ex){const n=norm(e.name);let best=null;
-  for(const s of std){const k=norm(s.name);if(!k)continue;
-   if(n===k||(` ${n} `).includes(` ${k} `)||n.startsWith(k)){if(!best||k.length>norm(best.name).length)best=s}}
-  best?(after[best.id]=after[best.id]||[]).push(e):rest.push(e)}
- const out=[];for(const s of std){out.push(s);(after[s.id]||[]).forEach(e=>out.push(e))}
- // Reihenfolge aus allen Standardartikeln, gezeigt werden nur die benötigten
- return{out:out.filter(onList),rest};
-}
 function row(i){const ex=!i.std;
  const meta=[i.qty?esc(i.qty):'',ex&&i.src?`<b>${esc(i.src)}</b>`:''].filter(Boolean).join(' · ');
  return `<li class="it${i.done?' done':''}${ex?' ex':''}" data-id="${esc(i.id)}"><span class="ck"></span><span class="nm">${esc(i.name)}</span>${meta?`<span class="mt">${meta}</span>`:''}</li>`}
-function renderShop(){
- const{out,rest}=order();
- $('#shop').innerHTML=out.length||rest.length?out.map(row).join(''):'<li class="empty">Noch leer. Tippe unter „Standard“ an, was du brauchst, oder übernimm Zutaten aus einem Rezept.</li>';
- $('#rest').innerHTML=rest.map(row).join('');$('#h-rest').hidden=!rest.length||!out.length;
+let sorting=false;
+function renderShop(){if(dragging)return;
+ const{seq,rest}=build(baseSeq());const a=shown(seq),b=shown(rest),n=a.length+b.length;if(!n)sorting=false;
+ $('#b-sort').parentElement.hidden=n<2&&!sorting;$('#b-sort').textContent=sorting?'Fertig':'Sortieren';
+ $('#sort-h').textContent=sorting?'Am Griff ≡ an die richtige Stelle ziehen. Die App merkt sich den Platz.':'';
+ if(sorting){$('#shop').innerHTML=[...a,...b].map(e=>`<li class="ed" data-k="${esc(e.k)}"><span class="h" aria-label="Ziehen">≡</span><span class="nm">${esc(e.name)}</span>${e.list.length>1?`<span class="mt">${e.list.length}×</span>`:e.at==='rest'?'<span class="mt">ohne Platz</span>':''}</li>`).join('');$('#rest').innerHTML='';$('#h-rest').hidden=true}
+ else{const f=l=>l.flatMap(e=>e.list).map(row).join('');
+  $('#shop').innerHTML=n?f(a):'<li class="empty">Noch leer. Tippe unter „Standard“ an, was du brauchst, oder übernimm Zutaten aus einem Rezept.</li>';
+  $('#rest').innerHTML=f(b);$('#h-rest').hidden=!b.length||!a.length}
  const open=items.filter(i=>onList(i)&&!i.done).length;$('#cnt').textContent=loaded>=2?open+' offen':'';
  $('#b-reset').hidden=!items.some(i=>i.std&&i.need&&i.done);
 }
@@ -228,6 +300,7 @@ function tapShop(e){const li=e.target.closest('.it');if(!li)return;const it=item
   setTimeout(()=>w(()=>S.del('items',it.id)),250);
   toast(it.name+' abgehakt',()=>w(()=>S.set('items',it.id,copy)))}
 }
+$('#b-sort').onclick=()=>{sorting=!sorting;renderShop()};
 $('#shop').onclick=tapShop;$('#rest').onclick=tapShop;
 $('#f-add').onsubmit=e=>{e.preventDefault();if(!S)return;const v=$('#i-add').value.trim();if(!v)return;const p=parse(v);
  $('#i-add').value='';w(()=>S.set('items',uid(),{name:p.n,qty:p.q,std:false,done:false,src:'',ts:Date.now()}))};
@@ -245,11 +318,13 @@ function renderStd(){if(dragging)return;const l=stdList();const n=l.filter(i=>i.
  $('#std-h').textContent=edit?'Reihenfolge wie dein Weg durch den Laden. Am Griff ≡ ziehen.':l.length?`Antippen, was du brauchst (${n} auf der Liste). ↻ = jedes Mal wieder.`:'';
  if(!edit&&l.length){$('#std').innerHTML=l.map(i=>`<li class="it pick${i.need?' on':''}" role="checkbox" aria-checked="${!!i.need}" data-id="${esc(i.id)}"><span class="ck"></span><span class="nm">${esc(i.name)}</span>${i.need&&i.done?'<span class="mt">abgehakt</span>':''}<button class="fx" data-a="fix" aria-label="Jedes Mal kaufen" aria-pressed="${!!i.fix}">↻</button></li>`).join('');return}
  $('#std').innerHTML=l.length?l.map(i=>`<li class="ed" data-id="${esc(i.id)}"><span class="h" aria-label="Ziehen">≡</span><span class="nm">${esc(i.name)}</span><button data-a="up" aria-label="Nach oben">↑</button><button data-a="ren" aria-label="Umbenennen">✎</button><button data-a="del" aria-label="Löschen">×</button></li>`).join(''):'<li class="empty">Noch keine Standardartikel.</li>'}
-async function addStd(names){const l=stdList();let p=l.length?(l[l.length-1].pos||0):0;
+async function addStd(names){let p=Math.max(0,...baseSeq().map(b=>b.pos||0));
  for(const n of names){p+=10;const id=uid();await w(()=>S.set('items',id,{name:n,qty:'',std:true,done:false,pos:p,ts:Date.now()}))}}
 $('#f-std').onsubmit=e=>{e.preventDefault();if(!S)return;const v=$('#i-std').value.trim();if(!v)return;$('#i-std').value='';addStd([v])};
 $('#b-std').onclick=()=>{if(!S)return;const ls=$('#t-std').value.split('\n').map(s=>s.trim()).filter(Boolean);if(!ls.length)return;$('#t-std').value='';addStd(ls);toast(ls.length+' Standardartikel angelegt')};
-async function saveOrder(ids){const l=stdList();for(let k=0;k<ids.length;k++){const it=l.find(i=>i.id===ids[k]);const p=(k+1)*10;if(it&&it.pos!==p)await w(()=>S.upd('items',it.id,{pos:p}))}}
+/* Gemerkte Plätze bleiben hinter dem Standardartikel, hinter dem sie stehen */
+function saveOrder(ids){const lead=[],by=new Map();let c=null;for(const b of baseSeq()){if(b.t==='s'){c=[b];by.set(b.it.id,c)}else(c||lead).push(b)}
+ return saveSeq([...lead,...ids.flatMap(id=>by.get(id)||[])])}
 $('#b-edit').onclick=()=>{edit=!edit;renderStd()};
 $('#std').onclick=async e=>{const p=e.target.closest('.pick');
  if(p&&e.target.closest('.fx')){const it=items.find(i=>i.id===p.dataset.id);if(!it)return;
@@ -261,15 +336,23 @@ $('#std').onclick=async e=>{const p=e.target.closest('.pick');
  if(b.dataset.a==='ren'){const r=await ask('Umbenennen',[{label:'Name',value:it.name}]);if(r&&r[0])w(()=>S.upd('items',id,{name:r[0]}))}
  if(b.dataset.a==='up'){const ids=stdList().map(i=>i.id);const k=ids.indexOf(id);if(k>0){[ids[k-1],ids[k]]=[ids[k],ids[k-1]];saveOrder(ids)}}
 };
-/* Ziehen am Griff */
-let dLi=null;
-$('#std').addEventListener('pointerdown',e=>{const h=e.target.closest('.h');if(!h)return;e.preventDefault();dLi=h.closest('li');dragging=true;dLi.classList.add('drag');h.setPointerCapture(e.pointerId)});
-$('#std').addEventListener('pointermove',e=>{if(!dLi)return;const y=e.clientY;
- for(const li of $('#std').children){if(li===dLi)continue;const r=li.getBoundingClientRect();
-  if(y>r.top&&y<r.bottom){if(y<r.top+r.height/2)li.before(dLi);else li.after(dLi);break}}
- if(y<80)scrollBy(0,-8);else if(y>innerHeight-60)scrollBy(0,8)});
-const endDrag=async()=>{if(!dLi)return;dLi.classList.remove('drag');dLi=null;const ids=[...$('#std').children].map(li=>li.dataset.id);await saveOrder(ids);dragging=false;renderStd()};
-$('#std').addEventListener('pointerup',endDrag);$('#std').addEventListener('pointercancel',endDrag);
+/* Ziehen am Griff. Verschoben werden die Nachbarn, nicht die gegriffene Zeile: sonst bricht der Finger-Kontakt ab. */
+function dragList(ul,done){
+ ul.addEventListener('pointerdown',e=>{const h=e.target.closest('.h');if(!h||dragging)return;e.preventDefault();
+  const li=h.closest('li');let y=e.clientY,run=true;dragging=true;li.classList.add('drag');try{h.setPointerCapture(e.pointerId)}catch(x){}
+  const place=()=>{for(;;){const p=li.previousElementSibling,n=li.nextElementSibling;
+    if(p){const r=p.getBoundingClientRect();if(y<r.top+r.height/2){li.after(p);continue}}
+    if(n){const r=n.getBoundingClientRect();if(y>r.top+r.height/2){li.before(n);continue}}
+    break}};
+  const top=()=>$('header').getBoundingClientRect().bottom+30;
+  const tick=()=>{if(!run)return;const v=y<top()?-9:y>innerHeight-60?9:0;if(v){scrollBy(0,v);place()}requestAnimationFrame(tick)};
+  const move=x=>{if(x.pointerId!==e.pointerId)return;y=x.clientY;place()};
+  const end=async x=>{if(x.pointerId!==e.pointerId||!run)return;run=false;for(const[t,f]of ev)document.removeEventListener(t,f);
+   li.classList.remove('drag');dragging=false;await done(li);renderShop();renderStd()};
+  const ev=[['pointermove',move],['pointerup',end],['pointercancel',end]];for(const[t,f]of ev)document.addEventListener(t,f);
+  requestAnimationFrame(tick)})}
+dragList($('#std'),()=>saveOrder([...$('#std').children].map(li=>li.dataset.id)));
+dragList($('#shop'),li=>dropShop([...$('#shop').children].map(x=>x.dataset.k),li.dataset.k));
 
 /* ---- Rezepte ---- */
 function renderRecs(){renderRecs0();view()}
@@ -342,6 +425,7 @@ function start(store,why){
  const fin=m=>{if(!m||!m.fromCache){loaded++;if(loaded>=2){clearTimeout(timer);$('#note').textContent=why||''}}};
  const err=e=>{clearTimeout(timer);$('#note').textContent='Verbindung zum Speicher verloren. Seite neu öffnen.'};
  let gi=false,gr=false;
+ S.listen('places',l=>{places=l;renderShop()},err);
  S.listen('items',(l,m)=>{items=l;if(!gi&&(!m||!m.fromCache)){gi=true;fin(m)}renderShop();renderStd();view()},err);
  S.listen('recipes',(l,m)=>{recs=l;if(!gr&&(!m||!m.fromCache)){gr=true;fin(m)}renderShop();renderRecs();view()},err);
 }
@@ -351,14 +435,14 @@ try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}ca
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 
 /* ---- Sicherung ---- */
-const dump=()=>JSON.stringify({v:1,items:items.map(({id,...r})=>({id,...r})),recipes:recs.map(({id,...r})=>({id,...r}))});
+const dump=()=>JSON.stringify({v:1,items:items.map(({id,...r})=>({id,...r})),recipes:recs.map(({id,...r})=>({id,...r})),places});
 $('#b-exp').onclick=async()=>{try{await navigator.clipboard.writeText(dump());toast('Sicherung kopiert')}catch(e){$('#t-imp').value=dump();toast('Text unten markieren und kopieren')}};
 $('#b-file').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([dump()],{type:'application/json'}));a.download='einkaufsliste-'+new Date().toLocaleDateString('sv')+'.json';a.click()};
 async function doImport(txt){let d;try{d=JSON.parse(txt)}catch(e){toast('Das ist keine gültige Sicherung');return}
  if(!d||!Array.isArray(d.items)||!Array.isArray(d.recipes)){toast('Das ist keine gültige Sicherung');return}
  const ok=await ask(`${d.items.length} Artikel und ${d.recipes.length} Rezepte übernehmen? Die Daten auf diesem Handy werden dabei ersetzt.`,[],'Übernehmen');if(!ok)return;
  const clean=o=>{const{id,...r}=o;return[String(id||uid()),r]};
- S.replace({items:Object.fromEntries(d.items.map(clean)),recipes:Object.fromEntries(d.recipes.map(clean))});
+ S.replace({items:Object.fromEntries(d.items.map(clean)),recipes:Object.fromEntries(d.recipes.map(clean)),places:Object.fromEntries((Array.isArray(d.places)?d.places:[]).map(clean))});
  $('#t-imp').value='';toast('Übernommen');location.hash='liste'}
 $('#b-imp').onclick=()=>{const v=$('#t-imp').value.trim();if(v)doImport(v);else toast('Erst die Sicherung ins Feld einfügen')};
 $('#f-imp').onchange=async e=>{const f=e.target.files[0];if(f)doImport(await f.text());e.target.value=''};
