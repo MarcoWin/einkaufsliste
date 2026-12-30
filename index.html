@@ -2,7 +2,7 @@
 <html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Einkaufsliste</title>
-<meta name="claude:search" content="Eine einfache Einkaufsliste mit festen Standardartikeln in Ladenreihenfolge und Rezepten, deren Zutaten man in die Liste übernimmt. Standardartikel werden beim Abhaken nur durchgestrichen und bleiben an ihrem Platz, übernommene Zutaten verschwinden nach dem Abhaken. Gleiche Zutaten aus mehreren Rezepten stehen einzeln da und werden nicht zusammengeführt. Dunkelgrüner Kopf mit drei Reitern: Liste, Rezepte, Standard.">
+<meta name="claude:search" content="Eine einfache Einkaufsliste mit festen Standardartikeln in Ladenreihenfolge und Rezepten, deren Zutaten man in die Liste übernimmt. Abgehaktes wird nur durchgestrichen und bleibt an seinem Platz, bis der Einkauf abgeschlossen wird. Gleiche Zutaten aus mehreren Rezepten stehen einzeln da und werden nicht zusammengeführt. Dunkelgrüner Kopf mit drei Reitern: Liste, Rezepte, Standard.">
 <meta name="theme-color" content="#14532d">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
@@ -39,7 +39,7 @@ form.add button{background:var(--band);color:#fff;border:0;font-size:24px;paddin
 .ex .mt b{color:var(--acc);font-weight:600}
 .done .nm{text-decoration:line-through;color:var(--mut);font-weight:400}
 .done .ck{background:var(--mut);border-color:var(--mut)}
-.ex .ck{border-color:var(--acc)}
+.ex:not(.done) .ck{border-color:var(--acc)}.done .mt b{color:var(--mut)}
 .qt{flex:none;max-width:42%;border:0;background:none;padding:0 4px;font-size:16px;line-height:1.2;text-align:right;overflow-wrap:anywhere}
 .qt.no{color:var(--mut);opacity:.7}.done .qt{color:var(--mut);font-weight:400}
 .it .nm{overflow-wrap:anywhere}.tx{flex:1}.tx>*{display:block;line-height:1.3}.tx .mt{text-align:left}
@@ -51,7 +51,6 @@ form.add button{background:var(--band);color:#fff;border:0;font-size:24px;paddin
 .row.stdtop[hidden]{display:none}
 #shop .ed .mt{padding-right:8px}
 .row.stdtop{justify-content:space-between;flex-wrap:nowrap;margin:4px 0 6px}.stdtop p{margin:0}.stdtop button{flex:none}
-.gone{opacity:.3;transition:opacity .3s}
 h2{font-size:22px;margin:22px 0 4px}
 .sub{font-size:14px;color:var(--mut);margin:0 0 6px}
 #note{font-size:14px;color:var(--acc);margin:0}
@@ -311,24 +310,23 @@ function renderShop(){if(dragging)return;
   $('#shop').innerHTML=n?f(a):'<li class="empty">Noch leer. Tippe unter „Standard“ an, was du brauchst, oder übernimm Zutaten aus einem Rezept.</li>';
   $('#rest').innerHTML=f(b);$('#h-rest').hidden=!b.length||!a.length}
  const open=items.filter(i=>onList(i)&&!i.done).length;$('#cnt').textContent=loaded>=2?open+' offen':'';
- $('#b-reset').hidden=!items.some(i=>i.std&&i.need&&i.done);
+ $('#b-reset').hidden=!items.some(i=>onList(i)&&i.done);
 }
 function tapShop(e){const li=e.target.closest('.it');if(!li)return;const it=items.find(i=>i.id===li.dataset.id);if(!it)return;
  if(e.target.closest('.qt')){editQty(it);return}
- if(it.std){w(()=>S.upd('items',it.id,{done:!it.done}))}
- else{li.classList.add('done','gone');const copy={...it};delete copy.id;
-  setTimeout(()=>w(()=>S.del('items',it.id)),250);
-  toast(it.name+' abgehakt',()=>w(()=>S.set('items',it.id,copy)))}
+ w(()=>S.upd('items',it.id,{done:!it.done}));
 }
 $('#b-sort').onclick=()=>{sorting=!sorting;renderShop()};
 $('#shop').onclick=tapShop;$('#rest').onclick=tapShop;
 $('#f-add').onsubmit=e=>{e.preventDefault();if(!S)return;const v=$('#i-add').value.trim();if(!v)return;const p=parse(v);
  $('#i-add').value='';w(()=>S.set('items',uid(),{name:p.n,qty:p.q,std:false,done:false,src:'',ts:Date.now()}))};
-/* fix = jedes Mal: kommt nach dem Abschluss wieder offen auf die Liste, alle anderen Abgehakten gehen runter */
+/* fix = jedes Mal: kommt nach dem Abschluss wieder offen auf die Liste, alle anderen Abgehakten gehen runter, Zutaten ohne Standardartikel werden dabei gelöscht */
 $('#b-reset').onclick=async()=>{const l=items.filter(i=>i.std&&(i.fix?i.done||!i.need:i.need&&i.done)).map(i=>({id:i.id,fix:!!i.fix,alt:{need:!!i.need,done:!!i.done}}));
+ const weg=items.filter(i=>!i.std&&i.done).map(({id,...v})=>[id,v]);
  for(const x of l)await w(()=>S.upd('items',x.id,{need:x.fix,done:false}));
- const f=items.filter(i=>i.std&&i.fix).length,n=l.filter(x=>!x.fix).length;
- toast([n?`${n} von der Liste genommen`:'',f?`${f} für nächstes Mal wieder offen`:''].filter(Boolean).join(', '),async()=>{for(const x of l)await w(()=>S.upd('items',x.id,x.alt))})};
+ for(const[id]of weg)await w(()=>S.del('items',id));
+ const f=items.filter(i=>i.std&&i.fix).length,n=l.filter(x=>!x.fix).length+weg.length;
+ toast([n?`${n} von der Liste genommen`:'',f?`${f} für nächstes Mal wieder offen`:''].filter(Boolean).join(', '),async()=>{for(const x of l)await w(()=>S.upd('items',x.id,x.alt));for(const[id,v]of weg)await w(()=>S.set('items',id,v))})};
 
 /* ---- Standardartikel ---- */
 const stdList=()=>items.filter(i=>i.std).sort((a,b)=>(a.pos||0)-(b.pos||0));
@@ -443,9 +441,9 @@ dragList($('#ings'),()=>{const r=curR(),o=[...$('#ings').children].map(li=>+li.d
 $('#b-all').onclick=()=>{const r=curR();if(!r)return;const n=(r.ings||[]).length;sel=sel.size===n?new Set():new Set([...Array(n).keys()]);renderRecs()};
 $('#b-ren').onclick=async()=>{const r=curR();if(!r)return;const v=await ask('Rezept umbenennen',[{label:'Name',value:r.name}]);if(v&&v[0])w(()=>S.upd('recipes',cur,{name:v[0]}))};
 $('#b-rdel').onclick=async()=>{const r=curR();if(!r)return;const v=await ask(`Rezept „${r.name}“ löschen?`,[],'Löschen');if(v){await w(()=>S.del('recipes',r.id));history.back()}};
-/* cnt = wie oft gekauft: zählt beim Übernehmen. Stehen noch Zutaten des Rezepts auf der Liste, ist es derselbe Einkauf. */
+/* cnt = wie oft gekauft: zählt beim Übernehmen. Sind noch Zutaten des Rezepts auf der Liste offen, ist es derselbe Einkauf. */
 $('#b-copy').onclick=async()=>{const r=curR();if(!r||!sel.size)return;const l=[...sel].sort((a,b)=>a-b).map(k=>r.ings[k]).filter(Boolean),t=Date.now();if(!l.length)return;
- const neu=!items.some(i=>!i.std&&(i.rid?i.rid===r.id:i.src===r.name)),ids=[];
+ const neu=!items.some(i=>!i.std&&!i.done&&(i.rid?i.rid===r.id:i.src===r.name)),ids=[];
  await w(()=>S.many([...l.map((g,j)=>{const id=uid();ids.push(id);return['items',id,{name:g.n,qty:g.q,std:false,done:false,src:r.name,rid:r.id,ts:t+j}]}),...(neu?[['recipes',r.id,{cnt:(r.cnt||0)+1}]]:[])]));
  toast(`${l.length} ${l.length===1?'Zutat':'Zutaten'} aus „${r.name}“ übernommen`,async()=>{for(const id of ids)await w(()=>S.del('items',id));
   const x=recs.find(y=>y.id===r.id);if(neu&&x)await w(()=>S.upd('recipes',x.id,{cnt:Math.max(0,(x.cnt||0)-1)}))})};
